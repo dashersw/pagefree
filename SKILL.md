@@ -147,7 +147,11 @@ lists and code blocks. Use it for **structure** only:
   numbers. Workbooks get a generated, linked practice list through `practices`.
 - **Endnote "PAGE 12" labels:** `page_label` glues them onto their note.
 - **Footnotes at page bottoms:** `footnote_role` holds them until the paragraph they
-  interrupt has ended.
+  interrupt has ended, and by default places each one right after that paragraph.
+  `footnotes: popup` turns them into EPUB 3 pop-up notes instead: the marker links to the
+  note, which sits at the end of the chapter. Use it when the user asks for pop-up notes or
+  notes out of the text flow. After a popup build, check `verify` and that most notes got a
+  link (`grep -c noteref`); a note whose marker isn't found stays inline.
 - **Code listings:** give monospace listing styles the `code` role. Watch for
   monospace words inside prose being caught by the same rule, and for listings
   printed in the body font, which need a narrower rule (often by `left` offset or size).

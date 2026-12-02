@@ -8,7 +8,7 @@ PDF books are laid out for paper. On a Kindle, Kobo, Boox or phone you end up pi
 
 - real paragraphs, headings and chapters, and a nested table of contents;
 - running heads and page numbers removed;
-- footnotes placed after the paragraph that calls them;
+- footnotes placed after the paragraph that calls them, or as tap-to-open pop-up notes if you prefer;
 - figures kept as pictures, with their captions;
 - lists, pull quotes and small tables reflowed.
 
@@ -75,7 +75,7 @@ Ask Claude in plain words:
 
 > Convert ~/Books/field-guide.pdf to EPUB for my Kobo.
 
-Claude builds `field-guide.epub` next to the PDF. It also keeps the YAML config it tuned for that book, so a later rebuild is instant. When it's done, it tells you:
+Ask for "pop-up footnotes" if your reader supports them. Claude builds `field-guide.epub` next to the PDF. It also keeps the YAML config it tuned for that book, so a later rebuild is instant. When it's done, it tells you:
 
 - what the word check showed;
 - what it restructured on purpose, such as a table turned into lines of text;

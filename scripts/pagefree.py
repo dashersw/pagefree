@@ -157,6 +157,10 @@ def load_config(path):
     for r in cfg["styles"]:
         if r.get("role") not in ROLES:
             sys.exit(f"config: unknown role {r.get('role')!r} in styles (known: {sorted(ROLES)})")
+    if cfg.get("footnotes", "inline") not in ("inline", "popup"):
+        sys.exit("config: footnotes must be inline (after their paragraph) or popup (EPUB 3 pop-up notes)")
+    global POPUP_NOTES
+    POPUP_NOTES = cfg.get("footnotes") == "popup"
     return cfg
 
 
@@ -1517,6 +1521,9 @@ def page_items(pno, tables):
 
 
 # ==================================================================== assembly
+POPUP_NOTES = False   # footnotes: popup in the config; set when the config loads
+
+
 def spans_html(spans, invert_italic=False):
     out = []
     for s in spans:
@@ -1543,6 +1550,10 @@ def spans_html(spans, invert_italic=False):
             it = not it
             if not t.strip():
                 it = False
+        if s.get("flags", 0) & 1 and POPUP_NOTES and re.fullmatch(r"\s*[0-9*†‡§]{1,3}\s*", t):
+            lead, core, trail = re.match(r"(\s*)(.*?)(\s*)$", e, re.S).groups()
+            out.append(f"{lead}<sup>{core}</sup>{trail}")   # a raised note marker, linked later
+            continue
         if (bd or it) and t.strip():   # spaces stay outside the tags, so line joins can collapse them
             lead, core, trail = re.match(r"(\s*)(.*?)(\s*)$", e, re.S).groups()
             if bd:
@@ -2087,6 +2098,10 @@ class Builder:
 
 
 # ====================================================================== output
+POPUP_CSS = """a.nref, aside.fn a { text-decoration: none; }
+hr.fns { margin: 2em 40% 0.8em 0; border: 0; border-top: 1px solid #999; }
+aside.fn p { text-indent: 0; }
+"""
 CSS = """
 body { margin: 0 2%; font-family: serif; line-height: 1.35; }
 p { margin: 0; text-indent: 1.3em; text-align: justify; }
@@ -2234,6 +2249,82 @@ def restructure(builder):
             if re.match(r"<h2[\s>]", blk) and ' id="' not in blk[:blk.index(">")]:
                 n += 1
                 ch["blocks"][k] = f'<h2 id="s{n}"' + blk[3:]
+
+
+SUP_DIGITS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+NOTE_MARK_RE = re.compile(r"^((?:<[^>]+>)*)\s*(?:<sup>([0-9*†‡§]{1,3})</sup>|([⁰¹²³⁴-⁹]{1,3})|([0-9]{1,3})(?=[.\s“‘\"(\w])|([*†‡§]{1,3}))")
+
+
+def popup_notes(builder):
+    """footnotes: popup. Each held footnote whose marker is found in the text before it becomes an
+    EPUB 3 footnote: the marker links to it (a pop-up on readers that support them) and the note
+    moves to the end of its chapter, with a link back. A note whose marker isn't found stays put."""
+    n = 0
+    for ch in builder.chapters:
+        blocks, notes, k = list(ch["blocks"]), [], 0
+        out = []
+        while k < len(blocks):
+            blk = blocks[k]
+            m = re.match(r'<p class="[^"]*\bfn\b[^"]*">(.*)</p>$', blk, re.S)
+            mm = m and NOTE_MARK_RE.match(m.group(1))
+            if not mm:
+                out.append(blk)
+                k += 1
+                continue
+            sup, uni, num, sym = mm.group(2), mm.group(3), mm.group(4), mm.group(5)
+            key = (sup or uni or num or sym).translate(SUP_DIGITS)
+            if key.isdigit():
+                pats = [rf"<sup>{key}</sup>", "".join("⁰¹²³⁴⁵⁶⁷⁸⁹"[int(c)] for c in key) + r"(?![⁰¹²³⁴-⁹])"]
+            else:
+                pats = [rf"<sup>{re.escape(key)}</sup>", rf"(?<=[^\s>*†‡§]){re.escape(key)}(?=[\s<.,;:)]|$)"]
+            def find(seq, order):
+                for j in order:
+                    if re.match(r'<p class="[^"]*\bfn\b', seq[j]) or seq[j].startswith("<h1"):
+                        continue
+                    for pat in pats:
+                        found = None
+                        for x in re.finditer(pat, seq[j]):
+                            before = seq[j][max(0, x.start() - 120):x.start()]
+                            if x.group(0).startswith("<sup>") or not re.search(r"<(?:code|a)\b[^>]*>[^<]*$", seq[j][:x.start()]):
+                                if "noteref" not in before:
+                                    found = x
+                                    if order[0] > order[-1]:
+                                        continue   # looking back: the last one in the block
+                                    break
+                        if found:
+                            return j, found
+                return None
+            # the call usually comes before the note; a note let out at a page's foot can also come
+            # just before the paragraph that calls it
+            hit = find(out, range(len(out) - 1, max(-1, len(out) - 41), -1))
+            ahead = None if hit else find(blocks, range(k + 1, min(len(blocks), k + 16)))
+            if not hit and not ahead:
+                out.append(blk)
+                k += 1
+                continue
+            n += 1
+            seq, (j, x) = (out, hit) if hit else (blocks, ahead)
+            mark = x.group(0)[5:-6] if x.group(0).startswith("<sup>") else x.group(0)
+            link = f'<a epub:type="noteref" href="#fn{n}" id="fnr{n}" class="nref">{mark}</a>'
+            seq[j] = seq[j][:x.start()] + (f"<sup>{link}</sup>" if x.group(0).startswith("<sup>") else link) + seq[j][x.end():]
+            body = m.group(1)
+            lead, raw = mm.group(1), mm.group(0)[len(mm.group(1)):]
+            mk = raw.strip()
+            mk_in = mk[5:-6] if mk.startswith("<sup>") else mk
+            back = f'<a href="#fnr{n}">{mk_in}</a>'
+            note = [blk[:m.start(1)] + lead + raw.replace(mk, back, 1) + body[len(mm.group(0)):] + "</p>"]
+            k += 1
+            while k < len(blocks):   # a note running on in further paragraphs, without a marker
+                c = re.match(r'<p class="[^"]*\bfn\b[^"]*">(.*)</p>$', blocks[k], re.S)
+                if not c or NOTE_MARK_RE.match(c.group(1)):
+                    break
+                note.append(blocks[k])
+                k += 1
+            notes.append(f'<aside epub:type="footnote" id="fn{n}" class="fn">' + "".join(note) + "</aside>")
+        if notes:
+            out.append('<hr class="fns"/>')
+            out += notes
+        ch["blocks"] = out
 
 
 def xhtml(title, body, lang):
@@ -2559,6 +2650,8 @@ def build(pdf, cfg, out):
         files.append(("title", "title.xhtml", "Title Page", xhtml("Title Page", tp.strip(), lang), True))
 
     restructure(builder)
+    if POPUP_NOTES:
+        popup_notes(builder)
     index_blocks = build_index(builder, pages, labels)
     if index_blocks:
         builder.chapters.append({"id": "index", "title": (CFG.get("index") or {}).get("title", "Index"),
@@ -2717,7 +2810,7 @@ def build(pdf, cfg, out):
         put("OEBPS/content.opf", opf)
         put("OEBPS/toc.ncx", ncx)
         put("OEBPS/nav.xhtml", nav)
-        put("OEBPS/style.css", CSS)
+        put("OEBPS/style.css", CSS + (POPUP_CSS if POPUP_NOTES else ""))
         if cover_jpg:
             put("OEBPS/images/cover.jpg", cover_jpg, zipfile.ZIP_STORED)
         for name, data in images.items():
@@ -2755,6 +2848,7 @@ def epub_text(path, cls_filter):
             continue
         x = z.read("OEBPS/" + hrefs[i]).decode()
         x = re.sub(r"<head>.*?</head>", " ", x, flags=re.S)
+        x = re.sub(r'<a (?:epub:type="noteref" )?href="#fnr?\d+"[^>]*>(.*?)</a>', r"\1", x)   # popup note links
         if cls_filter == "pull":
             out += re.findall(r'<p class="pull(?: cap)?">(.*?)</p>', x)
             continue
@@ -2951,7 +3045,17 @@ def verify(pdf, cfg, epub):
         sf = difflib.SequenceMatcher(None, fwords, ewf, autojunk=False)
         fprob = [o for o in sf.get_opcodes() if o[0] != "equal"
                  and "".join(fwords[o[1]:o[2]]) != "".join(ewf[o[3]:o[4]])]
-        print(f"footnotes (moved after their paragraph): pdf words {len(fwords)}  epub words {len(ewf)}  "
+        if POPUP_NOTES and fprob:   # pop-up notes sit at the end of their chapter: moves, not losses
+            gone = Counter("".join(w for o in fprob for w in fwords[o[1]:o[2]]))
+            gone.subtract(Counter("".join(w for o in fprob for w in ewf[o[3]:o[4]])))
+            if not any(gone.values()):
+                fprob = []
+            else:
+                dels = "".join(w for o in fprob for w in fwords[o[1]:o[2]])
+                ins = "".join(w for o in fprob for w in ewf[o[3]:o[4]])
+                fprob = [o for o in fprob
+                         if not ("".join(fwords[o[1]:o[2]]) in ins and "".join(ewf[o[3]:o[4]]) in dels)]
+        print(f"footnotes ({'pop-up notes' if POPUP_NOTES else 'moved after their paragraph'}): pdf words {len(fwords)}  epub words {len(ewf)}  "
               f"differences {len(fprob)}")
         for op, a1, a2, b1, b2 in fprob:
             print(f"  {op:7s} PDF[{' '.join(fwords[a1:a2])[:70]}]  EPUB[{' '.join(ewf[b1:b2])[:70]}]")

@@ -158,6 +158,12 @@ para_gap: {alt: 5}                    # optional: per-role vertical gap (pt) tha
                                       # (default max(3.5, a third of the line height); headings 0.9 line)
 footnote_role: tiny                   # lines of this role below everything else on a page are
                                       # held until the paragraph running across the page ends
+footnotes: inline                     # inline (default): each footnote follows the paragraph that
+                                      # calls it. popup: EPUB 3 pop-up notes; the marker becomes a
+                                      # link, the note moves to the end of its chapter with a link
+                                      # back, and readers that support pop-ups (Kobo, Apple Books,
+                                      # Boox, Kindle via Send to Kindle) show it on tap. A note whose
+                                      # marker isn't found in the text stays inline
 ```
 
 ## practices (workbooks)
