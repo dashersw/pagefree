@@ -1,0 +1,62 @@
+# pagefree config for sample.pdf (10 pages, 396x612 pt), a made-up book written as test data.
+# Drafted by `survey`, then tuned against `inspect` output and rendered pages.
+
+metadata:
+  title: "The Lantern Coast"
+  authors: ["Wren Halloway"]
+  publisher: "Saltmere Press"
+  date: null
+  language: en
+  identifier: "the-lantern-coast"
+  modified: "2000-01-01T00:00:00Z"
+cover: {page: 1, dpi: 110}
+title_page_html: null   # null = generated from metadata; "" = no title page
+
+pages: "2-3,5-10"
+#   dropped p4: outline entry 'Contents'
+
+layout:
+  top: 60        # lines starting above this y are running heads
+  bottom: 566      # lines starting below this y are folios
+  left: 54         # body text column left edge
+  right: 342
+  story_indent: [14, 45]       # mostly-italic lines starting this far right of `left` are stories
+  bullet_level2_indent: 50
+
+# body text: Times-Roman 10.5. Rules are tried in order; first match wins; no match = body.
+# Roles: body alt small tiny h2 h3 h4 label chapter-title chapter-number dropcap pull practice-title skip
+styles:
+  - {pages: "2", role: skip}   # the printed title page: the EPUB generates its own from metadata
+  - {font: "^Helvetica\\-Bold$", min_size: 21.85, max_size: 22.15, role: chapter-title}
+    # 3 lines on 3 pages: p5: Arrival | p7: The Lighthouse
+  - {font: "^Helvetica\\-Bold$", min_size: 11.85, max_size: 12.15, text: "^Chapter [0-9]+$", role: chapter-number}
+  - {font: "^Helvetica\\-Bold$", min_size: 11.85, max_size: 12.15, role: h2}
+    # 9 lines on 4 pages: p5: Chapter 1 | p5: The Road Down
+  - {font: "^Times\\-Italic$", min_size: 12.35, max_size: 12.65, role: pull}   # the pull quote
+  - {font: "^Times\\-Roman$", min_size: 7.85, max_size: 8.15, role: tiny}       # the footnote
+  - {font: "^(Helvetica\\-Bold|Times\\-Roman)$", min_size: 8.35, max_size: 8.65, pages: "8", role: small}   # figure caption
+  - {font: "^Times\\-Roman$", min_size: 8.35, max_size: 8.65, role: tiny}
+    # 4 lines on 2 pages: p3: This book is a work of fiction, written as te | p3: Names, places and events are invented.
+  - {font: "^Helvetica\\-Bold$", min_size: 6.85, max_size: 7.15, role: tiny}
+    # 3 lines on 3 pages: p6: THE LANTERN COAST | p8: THE LIGHTHOUSE
+
+# Italic/bold per font, when the engine's reading of it is wrong: {FontName: {italic: true, bold: false}}.
+# CHECK these fonts: run `fonts` and look at fonts.png, then uncomment and correct each entry.
+font_styles: {}
+
+chapters: {source: styles}   # or {source: outline, level: 1} to split at bookmarks
+#   outline p4: Contents
+#   outline p5: Chapter 1: Arrival
+#   outline p7: Chapter 2: The Lighthouse
+#   outline p9: Chapter 3: Weather and Water
+footnote_role: tiny   # role of footnotes at page bottoms; held until the paragraph ends
+front_matter: {title: "Front Matter", in_toc: false}
+body_start: null   # nav 'Start' landmark: first chapter whose title starts with this
+
+# Image bands [y0, y1] in points, rendered as pictures; text inside is not reflowed.
+figures:
+  8: [[80, 232]]   # the drawn lighthouse
+tables: {}
+contents: {pages: "4-4"}   # printed contents: verify checks every entry is a heading
+columns: {}   # pages set in two columns: {"12-40": 306} (gutter x)
+table_skip: {}

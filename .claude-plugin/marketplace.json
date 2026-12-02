@@ -1,0 +1,12 @@
+{
+  "name": "pagefree",
+  "description": "pagefree: PDF books to reflowable EPUB",
+  "owner": { "name": "Armagan Amcalar" },
+  "plugins": [
+    {
+      "name": "pagefree",
+      "source": "./",
+      "description": "Turn a text PDF book into a clean reflowable EPUB for an e-reader, and prove every word made it across."
+    }
+  ]
+}

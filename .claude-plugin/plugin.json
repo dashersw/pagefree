@@ -1,0 +1,10 @@
+{
+  "name": "pagefree",
+  "version": "0.1.0",
+  "description": "Turn a text PDF book into a clean reflowable EPUB for an e-reader, and prove every word made it across.",
+  "author": { "name": "Armagan Amcalar" },
+  "homepage": "https://github.com/dashersw/pagefree",
+  "repository": "https://github.com/dashersw/pagefree",
+  "license": "MIT",
+  "keywords": ["pdf", "epub", "ebook", "e-reader", "kindle", "kobo"]
+}

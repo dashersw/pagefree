@@ -1,0 +1,4 @@
+__pycache__/
+*.review/
+fonts.png
+.venv/
