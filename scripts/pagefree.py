@@ -323,6 +323,26 @@ def read_font_info(d):
 FULL_NAMES = {}  # span["font"] cut at 24 characters (TimesNewRomanMTStd-Itali) -> the full names it may stand for
 
 
+_PDICT = {}   # (document, page index) -> the page's text dict, read once
+
+
+def page_dict(page):
+    """The page's text dict, read from the PDF once per page and without the pictures (their places
+    come from get_image_info). Each call gets its own copy of the blocks, lines and spans, so a
+    caller that edits span text doesn't change what others see."""
+    key = (id(page.parent), page.number)
+    d = _PDICT.get(key)
+    if d is None:
+        if _PDICT and next(iter(_PDICT))[0] != key[0]:
+            _PDICT.clear()   # another document: drop the old one's pages
+        # text only: with images, every read decodes each picture on the page at full size
+        d = page.get_text("dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)
+        _PDICT[key] = d
+    return {**d, "blocks": [{**b, "lines": [{**l, "spans": [dict(sp) for sp in l["spans"]]}
+                                            for l in b["lines"]]} if "lines" in b else dict(b)
+                            for b in d["blocks"]]}
+
+
 def open_pdf(pdf):
     d = pymupdf.open(pdf)
     info = read_font_info(d)
@@ -637,7 +657,7 @@ def formula_band(page, a, c):
     key = (id(doc), page.number, a, c)
     if key not in _FORMULA:
         m = t = 0
-        for b in page.get_text("dict")["blocks"]:
+        for b in page_dict(page)["blocks"]:
             for l in b.get("lines", []):
                 if not a <= (l["bbox"][1] + l["bbox"][3]) / 2 <= c:
                     continue
@@ -707,7 +727,7 @@ def math_bands(pno):
     top, bottom = lay(pno, "top"), lay(pno, "bottom")
     center = lay(pno, "center")
     rows = []   # [y0, y1, x0, math chars, text chars, prose words, text, x1]
-    for b in page.get_text("dict")["blocks"]:
+    for b in page_dict(page)["blocks"]:
         for l in b.get("lines", []):
             y0, y1 = l["bbox"][1], l["bbox"][3]
             if y0 < top or y0 > bottom:
@@ -770,7 +790,7 @@ _TRIM = {}
 def band_lines(page, y0, y1):
     """(x0, y0, x1, y1, text) of the text lines whose centre is inside a band."""
     out = []
-    for b in page.get_text("dict")["blocks"]:
+    for b in page_dict(page)["blocks"]:
         for l in b.get("lines", []):
             t = raw_text("".join(s["text"] for s in l["spans"])).strip()
             x0, a, x1, c = l["bbox"]
@@ -849,7 +869,7 @@ def render_figure(page, y0, y1):
     xs = []
     flowed = []   # text lines that go to the text stream: blanked where the crop takes them in
     g = band_graphics(page, y0, y1)
-    for b in page.get_text("dict")["blocks"]:
+    for b in page_dict(page)["blocks"]:
         for l in b.get("lines", []):
             cy = (l["bbox"][1] + l["bbox"][3]) / 2
             bw, bh = l["bbox"][2] - l["bbox"][0], l["bbox"][3] - l["bbox"][1]
@@ -873,7 +893,7 @@ def render_figure(page, y0, y1):
     gray = CFG.get("figure_gray", True)
     # a landscape figure set sideways (its text runs up or down the page) is turned upright
     up = down = flat = 0
-    for b in page.get_text("dict")["blocks"]:
+    for b in page_dict(page)["blocks"]:
         for l in b.get("lines", []):
             n = len(re.sub(r"\s", "", "".join(s["text"] for s in l["spans"])))
             if not clip.intersects(pymupdf.Rect(l["bbox"])):
@@ -1130,7 +1150,7 @@ def one_off_margin_text(pno, t):
         for p in range(1, len(doc) + 1):
             t_, b_ = lay(p, "top"), lay(p, "bottom")
             seen = set()
-            for b in doc[p - 1].get_text("dict")["blocks"]:
+            for b in page_dict(doc[p - 1])["blocks"]:
                 for l in b.get("lines", []):
                     y = l["bbox"][1]
                     if y < t_ or y > b_:
@@ -1205,7 +1225,7 @@ def page_lines(pno):
     page = doc[pno - 1]
     top, bottom = lay(pno, "top"), lay(pno, "bottom")
     out = []
-    for b in page.get_text("dict")["blocks"]:
+    for b in page_dict(page)["blocks"]:
         if b["type"] != 0:
             continue
         for l in b["lines"]:
@@ -2349,7 +2369,7 @@ def index_lines(pno):
     page = doc[pno - 1]
     top, bottom = lay(pno, "top"), lay(pno, "bottom")
     rows = []
-    for b in page.get_text("dict")["blocks"]:
+    for b in page_dict(page)["blocks"]:
         for l in b.get("lines", []):
             spans = [sp for sp in l["spans"] if sp["text"]]
             if not spans:
@@ -2529,7 +2549,7 @@ def printed_labels(pages):
         page = doc[pno - 1]
         top, bottom = lay(pno, "top"), lay(pno, "bottom")
         left, right = lay(pno, "left"), lay(pno, "right")   # a folio in a side tab
-        for b in page.get_text("dict")["blocks"]:
+        for b in page_dict(page)["blocks"]:
             for l in b.get("lines", []):
                 t = raw_text("".join(sp["text"] for sp in l["spans"])).strip()
                 edge = l["bbox"][1] < top or l["bbox"][1] > bottom
@@ -3093,7 +3113,7 @@ def contents_entries():
     for pno in parse_pages(str(cfg["pages"]), len(doc)):
         page = doc[pno - 1]
         rows = []
-        for b in page.get_text("dict")["blocks"]:
+        for b in page_dict(page)["blocks"]:
             for l in b.get("lines", []):
                 t = raw_text("".join(sp["text"] for sp in l["spans"])).strip()
                 if not t:
@@ -3436,7 +3456,7 @@ def inspect(pdf, cfg, pno, png):
     for tb in CFG["tables"].get(pno, []):
         print(f"  table band y {tb['y'][0]}-{tb['y'][1]} cols {tb['cols']}")
     top, bottom = lay(pno, "top"), lay(pno, "bottom")
-    for b in page.get_text("dict")["blocks"]:
+    for b in page_dict(page)["blocks"]:
         for l in b.get("lines", []):
             spans = [s for s in l["spans"] if s["text"]]
             if not spans:
@@ -3505,7 +3525,7 @@ def survey_extras(keep, dropped, lvl1, left, right):
     for p in keep:
         page = doc[p - 1]
         W = page.rect.width
-        ls = [l for b in page.get_text("dict")["blocks"] for l in b.get("lines", [])
+        ls = [l for b in page_dict(page)["blocks"] for l in b.get("lines", [])
               if len(raw_text("".join(sp["text"] for sp in l["spans"])).strip()) > 25]
         if len(ls) < 16:
             continue
@@ -3540,7 +3560,7 @@ def survey_extras(keep, dropped, lvl1, left, right):
         y0, y1 = ys[0], ys[-1]
         if y1 - y0 < 30:
             continue
-        inside = [l for b in page.get_text("dict")["blocks"] for l in b.get("lines", [])
+        inside = [l for b in page_dict(page)["blocks"] for l in b.get("lines", [])
                   if y0 < l["bbox"][1] < y1]
         rows = defaultdict(list)   # cells side by side on one row
         for l in inside:
@@ -3583,7 +3603,7 @@ def survey(pdf, out):
     mono_in, mono_own = Counter(), Counter()   # monospace characters inside prose lines / in lines of their own
     for pno in range(1, n + 1):
         page = doc[pno - 1]
-        for b in page.get_text("dict")["blocks"]:
+        for b in page_dict(page)["blocks"]:
             for l in b.get("lines", []):
                 spans = [s for s in l["spans"] if s["text"]]
                 prose = any(not MONO_RE.search(x["font"]) and re.search(r"[^\W\d_]{3}", x["text"]) for x in spans)
@@ -3878,7 +3898,7 @@ def font_report(d, pages=None):
     pages = pages or range(1, len(d) + 1)
     chars, sample, flags = Counter(), {}, {}
     for pno in pages:
-        for b in d[pno - 1].get_text("dict")["blocks"]:
+        for b in page_dict(d[pno - 1])["blocks"]:
             for l in b.get("lines", []):
                 for sp in l["spans"]:
                     t = raw_text(sp["text"]).strip()
